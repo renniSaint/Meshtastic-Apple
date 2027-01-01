@@ -22,6 +22,9 @@ final class WaypointEntity {
 	/// A local-only waypoint the user created on this device: it is never broadcast
 	/// over the mesh, and the mesh ingest never overwrites it (see MeshPackets.waypointPacket).
 	var isLocal: Bool = false
+	/// Route for edits and expirations. Older records used primary-channel broadcast.
+	var channelIndex: Int32 = 0
+	var destination: Int64 = 4_294_967_295
 	var longDescription: String?
 	var longitudeI: Int32 = 0
 	var name: String?

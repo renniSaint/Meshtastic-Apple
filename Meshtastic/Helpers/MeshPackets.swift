@@ -2494,7 +2494,7 @@ actor MeshPackets: ModelActor {
 		}
 	}
 
-	func waypointPacket (packet: MeshPacket) {
+	func waypointPacket (packet: MeshPacket, connectedNode: Int64? = nil) {
 		let waypointDetail = (try? Waypoint(serializedBytes: packet.decoded.payload)).map { w -> String in
 			var parts: [String] = []
 			let name = w.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2510,6 +2510,8 @@ actor MeshPackets: ModelActor {
 			if let waypointMessage = try? Waypoint(serializedBytes: packet.decoded.payload) {
 				// Fetch waypoint by waypointMessage.id, not packet.id
 				let waypointId = Int64(waypointMessage.id)
+				// A reply to a directed waypoint goes back to its sender.
+				let destination = Int64(packet.to) == connectedNode ? Int64(packet.from) : Int64(packet.to)
 				let fetchWaypointDescriptor = FetchDescriptor<WaypointEntity>(predicate: #Predicate { $0.id == waypointId })
 
 				let fetchedWaypoint = try modelContext.fetch(fetchWaypointDescriptor)
@@ -2532,7 +2534,9 @@ actor MeshPackets: ModelActor {
 					// Create a new waypoint
 					let waypoint = WaypointEntity()
 					modelContext.insert(waypoint)
-					waypoint.id = Int64(waypointMessage.id) // Use waypointMessage.id
+					waypoint.id = waypointId
+					waypoint.channelIndex = Int32(clamping: packet.channel)
+					waypoint.destination = destination
 					waypoint.name = waypointMessage.name
 					waypoint.longDescription = waypointMessage.description_p
 					waypoint.latitudeI = waypointMessage.latitudeI
@@ -2585,6 +2589,8 @@ actor MeshPackets: ModelActor {
 							savePendingChanges()
 							Logger.data.info("💾 Deleted a waypoint")
 						} else {
+							existingWaypoint.channelIndex = Int32(clamping: packet.channel)
+							existingWaypoint.destination = destination
 							existingWaypoint.name = waypointMessage.name
 							existingWaypoint.longDescription = waypointMessage.description_p
 							existingWaypoint.latitudeI = waypointMessage.latitudeI

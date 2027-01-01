@@ -1086,9 +1086,9 @@ class AccessoryManager: ObservableObject, MqttClientProxyManagerDelegate {
 					}
 				case .waypointApp:
 					Logger.tak.info("WAYPOINT APP CASE REACHED")
-					await MeshPackets.shared.waypointPacket(packet: packet)
-					// Broadcast waypoint to TAK clients
-					if let waypoint = try? Waypoint(serializedBytes: data.payload) {
+					await MeshPackets.shared.waypointPacket(packet: packet, connectedNode: activeDeviceNum)
+					// Only rebroadcast channel waypoints to TAK clients.
+					if packet.to == Constants.maximumNodeNum, let waypoint = try? Waypoint(serializedBytes: data.payload) {
 						Logger.tak.info("WAYPOINT PARSED: \(waypoint.name)")
 						let server = TAKServerManager.shared
 						if server.ensureBridgeReadyForMeshToCot() {

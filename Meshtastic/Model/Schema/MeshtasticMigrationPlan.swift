@@ -19,7 +19,8 @@ enum MeshtasticMigrationPlan: SchemaMigrationPlan {
 	/// SwiftData uses this ordering to determine which migrations to apply.
 	static var schemas: [any VersionedSchema.Type] {
 		[
-			MeshtasticSchemaV1.self
+			MeshtasticSchemaV1.self,
+			MeshtasticSchemaV2.self
 		]
 	}
 
@@ -30,8 +31,7 @@ enum MeshtasticMigrationPlan: SchemaMigrationPlan {
 	/// Use `.custom` when you need to transform data programmatically.
 	static var stages: [MigrationStage] {
 		[
-			// No migration stages have been defined. V1 shipped in v2.7.13 and
-			// must not change again. Add a new schema and stage for later changes.
+			.lightweight(fromVersion: MeshtasticSchemaV1.self, toVersion: MeshtasticSchemaV2.self)
 		]
 	}
 }

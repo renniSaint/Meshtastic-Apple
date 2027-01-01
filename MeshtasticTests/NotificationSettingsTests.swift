@@ -257,14 +257,18 @@ struct NotificationSettingsTests {
 		let mp = await makeMeshPackets(recorder: recorder)
 		let waypointId: Int64 = 0x00D0_0041
 
-		await mp.waypointPacket(packet: waypointPacket(id: UInt32(waypointId), from: UInt32(peerNode)))
+		var packet = waypointPacket(id: UInt32(waypointId), from: UInt32(peerNode))
+		packet.to = UInt32(connectedNode)
+		packet.channel = 2
+		await mp.waypointPacket(packet: packet, connectedNode: connectedNode)
 
 		await drainScheduledNotificationWork()
 		#expect(recorder.notifications.isEmpty, "a received waypoint must not notify when the setting is off")
 		// The waypoint is still stored and still shows on the map — only the alert is suppressed.
 		let ctx = ModelContext(sharedModelContainer)
 		let stored = try ctx.fetch(FetchDescriptor<WaypointEntity>(predicate: #Predicate { $0.id == waypointId }))
-		#expect(stored.isEmpty == false, "the waypoint itself must still be saved")
+		#expect(stored.first?.destination == peerNode)
+		#expect(stored.first?.channelIndex == 2)
 	}
 
 	@Test @MainActor func waypointNotificationsOn_stillNotifies() async {

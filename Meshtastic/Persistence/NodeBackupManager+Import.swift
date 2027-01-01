@@ -344,6 +344,8 @@ extension NodeBackupManager {
 			dst.latitudeI = src.latitudeI
 			dst.locked = src.locked
 			dst.isLocal = src.isLocal
+			dst.channelIndex = src.channelIndex
+			dst.destination = src.destination
 			dst.longDescription = src.longDescription
 			dst.longitudeI = src.longitudeI
 			dst.name = src.name

@@ -39,9 +39,70 @@ struct WaypointForm: View {
 	@State private var geofenceBounds: GeoBounds?
 	@State private var showingBoundsSelector: Bool = false
 	@State private var selectedDetent: PresentationDetent = .medium
+	@State private var sending = false
 	@State private var waypointFailedAlert: Bool = false
 	@State private var createdByNode: NodeInfoEntity?
 	@State private var lastUpdatedByNode: NodeInfoEntity?
+	@Query(sort: \ChannelEntity.index) private var channels: [ChannelEntity]
+	@Query(sort: \NodeInfoEntity.num) private var nodes: [NodeInfoEntity]
+	@State private var channelIndex: Int32 = 0
+	@State private var destination = Int64(UInt32.max)
+
+	private var radioChannels: [ChannelEntity] {
+		guard let radio = accessoryManager.activeDeviceNum else { return [] }
+		return channels.filter { $0.myInfoChannel?.myNodeNum == radio }
+	}
+
+	private var availableChannels: [ChannelEntity] {
+		radioChannels.filter { $0.role != Int32(Channel.Role.disabled.rawValue) && (0..<8).contains($0.index) }
+	}
+
+	private func validChannel(_ index: Int32) -> Bool {
+		// Preserve primary-channel sending before the radio has reported its channel list.
+		(radioChannels.isEmpty && index == 0) || availableChannels.contains { $0.index == index }
+	}
+
+	private var recipients: [NodeInfoEntity] {
+		nodes.filter { !$0.ignored && $0.num != accessoryManager.activeDeviceNum &&
+			$0.num >= Int64(Constants.minimumNodeNum) && $0.num < Int64(UInt32.max) }
+	}
+
+	private func validRoute(channel: Int32, to: Int64) -> Bool {
+		validChannel(channel)
+			&& (to == Int64(UInt32.max) || recipients.contains { $0.num == to })
+	}
+
+	private var transmissionSection: some View {
+		Section {
+			Picker("Channel", selection: $channelIndex) {
+				if radioChannels.isEmpty {
+					Text("Primary").tag(Int32(0))
+				}
+				if !validChannel(channelIndex) {
+					Text("Channel \(channelIndex) unavailable").tag(channelIndex)
+				}
+				ForEach(availableChannels) { channel in
+					Text(channel.name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Channel \(channel.index)"))
+						.tag(channel.index)
+				}
+			}
+			Picker("Recipient", selection: $destination) {
+				Text("Everyone on channel").tag(Int64(UInt32.max))
+				if destination != Int64(UInt32.max) && !recipients.contains(where: { $0.num == destination }) {
+					Text("Unavailable node \(destination.toHex())").tag(destination)
+				}
+				ForEach(recipients) { node in
+					Text(node.user?.longName.map { "\($0) (\(node.num.toHex()))" } ?? node.num.toHex()).tag(node.num)
+				}
+			}
+		} header: {
+			Text("Send waypoint to")
+		} footer: {
+			if destination != Int64(UInt32.max) {
+				Text("Addressing a waypoint to one node does not guarantee end-to-end encryption. Others with access to the channel may be able to read it.")
+			}
+		}
+	}
 
 	var body: some View {
 		SheetNavigationStack {
@@ -164,6 +225,7 @@ struct WaypointForm: View {
 						.toggleStyle(SwitchToggleStyle(tint: .accentColor))
 					}
 				}
+				if !local { transmissionSection }
 				Section(header: Text("Geofence")) {
 					Picker(selection: $geofenceRadius) {
 						Text("Off").tag(0.0)
@@ -223,12 +285,13 @@ struct WaypointForm: View {
 						return
 					}
 					if accessoryManager.isConnected {
-						/// Send a new or exiting waypoint
+						let previousID = waypoint.id
+						let previousCreator = waypoint.createdBy
+						let previousEditor = waypoint.lastUpdatedBy
+						let wasLocal = waypoint.isLocal
+						let channel = UInt32(channelIndex)
+						let recipient = UInt32(destination)
 						var newWaypoint = Waypoint()
-						// Sending publishes it to the mesh, so it is no longer local-only. Clear the
-						// flag — even if it started as a local waypoint — so it "promotes" to a shared
-						// waypoint and the mesh ingest is allowed to update it again.
-						waypoint.isLocal = false
 						if waypoint.id  ==  0 {
 							newWaypoint.id = UInt32.random(in: UInt32(UInt8.max)..<UInt32.max)
 							waypoint.createdBy = Int64(deviceNum)
@@ -257,16 +320,19 @@ struct WaypointForm: View {
 							newWaypoint.expire = 0
 						}
 						applyGeofence(to: &newWaypoint)
-						
+						sending = true
 						Task {
+							defer { sending = false }
 							do {
-								try await accessoryManager.sendWaypoint(waypoint: newWaypoint)
+								try await accessoryManager.sendWaypoint(waypoint: newWaypoint, channel: channel, destination: recipient)
 								dismiss()
 							} catch {
 								Logger.mesh.warning("Send waypoint failed: \(error)")
-								Task { @MainActor in
-									waypointFailedAlert = true
-								}
+								waypoint.id = previousID
+								waypoint.createdBy = previousCreator
+								waypoint.lastUpdatedBy = previousEditor
+								waypoint.isLocal = wasLocal
+								waypointFailedAlert = true
 							}
 						}
 					} else {
@@ -278,7 +344,7 @@ struct WaypointForm: View {
 				.buttonStyle(.bordered)
 				.buttonBorderShape(.capsule)
 				.controlSize(.regular)
-				.disabled(!local && !accessoryManager.isConnected)
+				.disabled(!local && (!accessoryManager.isConnected || !validRoute(channel: channelIndex, to: destination)))
 				.padding(.bottom)
 				
 				Button(role: .cancel) {
@@ -297,9 +363,7 @@ struct WaypointForm: View {
 							Label("Remove from this device", systemImage: "trash")
 						}
 						if accessoryManager.isConnected && !local && !waypoint.locked {
-							Button(role: .destructive, action: deleteForEveryone) {
-								Label("Delete for everyone", systemImage: "trash.slash")
-							}
+							deleteFromMeshButton
 						}
 					} label: {
 						Label("Delete", systemImage: "trash")
@@ -482,9 +546,7 @@ struct WaypointForm: View {
 								Label("Remove from this device", systemImage: "trash")
 							}
 							if accessoryManager.isConnected && !waypoint.isLocal && !waypoint.locked {
-								Button(role: .destructive, action: deleteForEveryone) {
-									Label("Delete for everyone", systemImage: "trash.slash")
-								}
+								deleteFromMeshButton
 							}
 						} label: {
 							Image(systemName: "trash")
@@ -509,15 +571,10 @@ struct WaypointForm: View {
 			}
 		}
 		.hostedAlert("Waypoint Failed to Send", isPresented: $waypointFailedAlert) {
-					Button("OK", role: .cancel) {
-						context.delete(waypoint)
-						do {
-							try context.save()
-						} catch {
-						}
-						dismiss()
-					}
-				}
+			Button("OK", role: .cancel) {}
+		}
+		.disabled(sending)
+		.interactiveDismissDisabled(sending)
 		.onDisappear {
 			if waypoint.id == 0 {
 					// New, unsent waypoint created by the user: delete it
@@ -550,6 +607,8 @@ struct WaypointForm: View {
 					locked = true
 				}
 				local = waypoint.isLocal
+				channelIndex = waypoint.channelIndex
+				destination = waypoint.destination
 				geofenceRadius = Double(waypoint.geofenceRadius)
 				notifyOnEnter = waypoint.notifyOnEnter
 				notifyOnExit = waypoint.notifyOnExit
@@ -652,11 +711,22 @@ struct WaypointForm: View {
 		dismiss()
 	}
 
+	private var deleteFromMeshButton: some View {
+		Button(role: .destructive, action: deleteForEveryone) {
+			if waypoint.destination == Int64(UInt32.max) {
+				Label("Delete for everyone", systemImage: "trash.slash")
+			} else {
+				Label("Delete for both nodes", systemImage: "trash.slash")
+			}
+		}
+		.disabled(!validRoute(channel: waypoint.channelIndex, to: waypoint.destination))
+	}
+
 	/// Expire the waypoint mesh-wide, then remove it locally. Only offered for shared
 	/// waypoints you can edit (connected, not local, not locked to another node).
 	private func deleteForEveryone() {
-		guard accessoryManager.activeDeviceNum != nil else {
-			Logger.mesh.error("Unable to delete waypoint: not connected to a device")
+		guard accessoryManager.activeDeviceNum != nil, validRoute(channel: waypoint.channelIndex, to: waypoint.destination) else {
+			waypointFailedAlert = true
 			return
 		}
 		var newWaypoint = Waypoint()
@@ -672,7 +742,7 @@ struct WaypointForm: View {
 		applyGeofence(to: &newWaypoint)
 		Task {
 			do {
-				try await accessoryManager.sendWaypoint(waypoint: newWaypoint)
+				try await accessoryManager.sendWaypoint(waypoint: newWaypoint, channel: UInt32(waypoint.channelIndex), destination: UInt32(waypoint.destination))
 				await MainActor.run {
 					context.delete(waypoint)
 					do { try context.save() } catch { Logger.mesh.error("Failed to delete waypoint after mesh expire: \(error)") }

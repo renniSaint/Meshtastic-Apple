@@ -74,6 +74,7 @@ enum NodeRenumber {
 		)
 		for message in relayed { message.relayNode = newNum }
 		for waypoint in try fetchAll(WaypointEntity.self, in: context) {
+			if waypoint.destination == oldNum { waypoint.destination = newNum }
 			if waypoint.createdBy == oldNum { waypoint.createdBy = newNum }
 			if waypoint.lastUpdatedBy == oldNum { waypoint.lastUpdatedBy = newNum }
 		}

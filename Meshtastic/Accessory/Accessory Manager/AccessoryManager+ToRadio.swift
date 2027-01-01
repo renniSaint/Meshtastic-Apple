@@ -1382,20 +1382,18 @@ extension AccessoryManager {
 		Logger.mesh.info("➕ [Beacon] Added advertised channel '\(channelName, privacy: .private)' to secondary slot \(targetIndex, privacy: .public) — no reboot")
 	}
 
-	public func sendWaypoint(waypoint: Waypoint) async throws {
-		guard let deviceNum = self.activeConnection?.device.num else {
-			Logger.services.error("Error while sending sendWaypoint request.  No active device.")
-			throw AccessoryError.ioFailed("No active device")
+	nonisolated static func waypointPacket(_ waypoint: Waypoint, from: UInt32, channel: UInt32 = 0, destination: UInt32 = .max) throws -> MeshPacket {
+		guard channel < 8, destination >= Constants.minimumNodeNum else {
+			throw AccessoryError.appError("Invalid waypoint destination or channel")
 		}
-
 		if waypoint.latitudeI == 0 && waypoint.longitudeI == 0 {
 			throw AccessoryError.appError("sendWaypoint: Waypoint coordinates are invalid")
 		}
 
-		let fromNodeNum = UInt32(deviceNum)
 		var meshPacket = MeshPacket()
-		meshPacket.to = Constants.maximumNodeNum
-		meshPacket.from	= fromNodeNum
+		meshPacket.to = destination
+		meshPacket.channel = channel
+		meshPacket.from = from
 		meshPacket.wantAck = true
 		var dataMessage = DataMessage()
 		do {
@@ -1406,15 +1404,27 @@ extension AccessoryManager {
 
 		dataMessage.portnum = PortNum.waypointApp
 		meshPacket.decoded = dataMessage
-		var toRadio: ToRadio!
-		toRadio = ToRadio()
-		toRadio.packet = meshPacket
+		return meshPacket
+	}
+
+	public func sendWaypoint(waypoint: Waypoint, channel: UInt32 = 0, destination: UInt32 = .max) async throws {
+		guard let deviceNum = self.activeConnection?.device.num else {
+			Logger.services.error("Error while sending sendWaypoint request.  No active device.")
+			throw AccessoryError.ioFailed("No active device")
+		}
+
+		let fromNodeNum = UInt32(deviceNum)
+		var toRadio = ToRadio()
+		toRadio.packet = try Self.waypointPacket(waypoint, from: fromNodeNum, channel: channel, destination: destination)
 
 		let logString = String.localizedStringWithFormat("Sent a Waypoint Packet from: %@".localized, String(fromNodeNum))
 		try await send(toRadio, debugDescription: logString)
 		Logger.mesh.info("📍 \(logString, privacy: .public)")
 
 			let wayPointEntity = getWaypoint(id: Int64(waypoint.id), context: context)
+			wayPointEntity.isLocal = false
+			wayPointEntity.channelIndex = Int32(channel)
+			wayPointEntity.destination = Int64(destination)
 			wayPointEntity.id = Int64(waypoint.id)
 			wayPointEntity.name = waypoint.name.count >= 1 ? waypoint.name : "Dropped Pin"
 			wayPointEntity.longDescription = waypoint.description_p

@@ -6,30 +6,8 @@
 //
 import SwiftUI
 import SwiftData
-import CoreImage.CIFilterBuiltins
 import MeshtasticProtobufs
 import TipKit
-
-struct QrCodeImage {
-	let context = CIContext()
-
-	func generateQRCode(from text: String) -> UIImage {
-		var qrImage = UIImage(systemName: "xmark.circle") ?? UIImage()
-		let data = Data(text.utf8)
-		let filter = CIFilter.qrCodeGenerator()
-		filter.setValue(data, forKey: "inputMessage")
-
-		let transform = CGAffineTransform(scaleX: 20, y: 20)
-		if let outputImage = filter.outputImage?.transformed(by: transform) {
-			if let image = context.createCGImage(
-				outputImage,
-				from: outputImage.extent) {
-				qrImage = UIImage(cgImage: image)
-			}
-		}
-		return qrImage
-	}
-}
 
 struct ShareChannels: View {
 
@@ -50,7 +28,6 @@ struct ShareChannels: View {
 	var node: NodeInfoEntity?
 	@State private var channelsUrl =  "https://meshtastic.org/e/#"
 	@State private var isPrintingLabel = false
-	var qrCodeImage = QrCodeImage()
 	@State private var showingHelp = false
 
 	private var shareableChannels: [ChannelEntity] {
@@ -114,7 +91,7 @@ struct ShareChannels: View {
 							)
 							.padding(.vertical, 24)
 						} else {
-							let qrImage = qrCodeImage.generateQRCode(from: channelsUrl)
+							let qrImage = MeshQRCode.shareImage(channelsUrl)
 							VStack {
 								Toggle(isOn: $replaceChannels) {
 									Label(channelQRMode.title, systemImage: channelQRMode.symbolName)

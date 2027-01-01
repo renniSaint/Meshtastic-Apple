@@ -280,11 +280,11 @@ enum NameTagRenderer {
 		return modules
 	}
 
-	/// The QR's modules at error correction L, without Core Image's quiet zone.
-	static func qrMatrix(_ text: String) -> [[Bool]]? {
+	/// The QR's modules, without Core Image's quiet zone.
+	static func qrMatrix(_ text: String, correctionLevel: String = "L") -> [[Bool]]? {
 		let filter = CIFilter.qrCodeGenerator()
 		filter.message = Data(text.utf8)
-		filter.correctionLevel = "L"
+		filter.correctionLevel = correctionLevel
 		guard let output = filter.outputImage,
 			  let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
 		let width = image.width, height = image.height

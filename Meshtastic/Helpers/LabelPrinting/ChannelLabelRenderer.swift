@@ -53,23 +53,12 @@ enum ChannelLabelRenderer {
 
 	static func image(for content: ChannelLabelContent, lengthDots length: Int) throws -> CGImage? {
 		let across = NameTagRenderer.headDots
-		guard let modules = NameTagRenderer.qrMatrix(content.url) else { return nil }
-		// 2 dots per module is the smallest that scans off thermal paper; channel links have
-		// nothing to trim, so a code that doesn't fit isn't printed.
-		guard (modules.count + 2) * 2 <= across else { throw Failure.qrTooBig }
-		// The largest whole number of dots per module that fits, as labeltastic picks it.
-		let module = across / (modules.count + 2)
-		guard let canvas = NameTagCanvas(width: length, height: across) else { return nil }
+		guard let code = try MeshQRCode(content.url, printSide: across),
+			  let canvas = NameTagCanvas(width: length, height: across) else { return nil }
 		let e = edgePx
-
-		let side = modules.count * module
-		let qrTop = (across - side) / 2
-		for (row, line) in modules.enumerated() {
-			for (column, ink) in line.enumerated() where ink {
-				canvas.fill(x: endPx + module + column * module, y: qrTop + row * module, width: module, height: module, gray: 0)
-			}
-		}
-		let x = endPx + side + 2 * module + 6
+		let qrWidth = code.printWidth(side: across)
+		code.draw(on: canvas, x: endPx, y: (across - qrWidth) / 2, side: qrWidth)
+		let x = endPx + qrWidth + 6
 		let width = length - x - endPx
 		let narrow = width < narrowPx
 
@@ -102,12 +91,11 @@ enum ChannelLabelRenderer {
 	/// scanning does on the left.
 	static func cardImage(for content: ChannelLabelContent) throws -> CGImage? {
 		let side = NameTagRenderer.cardQRPx
-		guard let modules = NameTagRenderer.qrMatrix(content.url) else { return nil }
-		guard (modules.count + 2) * 2 <= side else { throw Failure.qrTooBig }
+		guard let code = try MeshQRCode(content.url, printSide: side) else { return nil }
 		guard let canvas = NameTagCanvas(width: NameTagRenderer.cardWidth, height: NameTagRenderer.cardHeight) else { return nil }
 		canvas.cardBand(String(localized: "JOIN MY MESH"))
 		let qrX = NameTagRenderer.cardWidth - NameTagRenderer.cardMarginPx - side
-		canvas.drawQR(modules, x: qrX, y: NameTagRenderer.cardBandPx + 4, side: side)
+		code.draw(on: canvas, x: qrX, y: NameTagRenderer.cardBandPx + 4, side: side)
 		let x = NameTagRenderer.cardMarginPx
 		let width = qrX - 8 - x
 		let title = NameTagCanvas.clean(content.title)

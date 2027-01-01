@@ -4,7 +4,6 @@
 //  Created by GitHub Copilot on 5/13/25.
 
 import SwiftUI
-import CoreImage.CIFilterBuiltins
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -73,19 +72,8 @@ struct ShareContactQRDialog: View {
 		ShareContactQR.urlString(for: node, manuallyVerified: manuallyVerified) ?? ""
 	}
 
-	var qrImage: UIImage {
-		let context = CIContext()
-		let filter = CIFilter.qrCodeGenerator()
-		filter.setValue(Data(qrString.utf8), forKey: "inputMessage")
-		let transform = CGAffineTransform(scaleX: 10, y: 10)
-		if let outputImage = filter.outputImage?.transformed(by: transform),
-		   let cgimg = context.createCGImage(outputImage, from: outputImage.extent) {
-			return UIImage(cgImage: cgimg)
-		}
-		return UIImage(systemName: "xmark.circle") ?? UIImage()
-	}
-
 	var body: some View {
+		let qrImage = MeshQRCode.shareImage(qrString)
 		VStack(spacing: 20) {
 			Text("Share Contact")
 				.font(.title2)

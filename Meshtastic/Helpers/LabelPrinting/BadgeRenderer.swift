@@ -95,8 +95,7 @@ enum BadgeRenderer {
 	/// The channel label: JOIN / MY MESH, region and preset, the channel's name big beside the
 	/// QR, and what scanning does in the strip.
 	static func channelImage(for content: ChannelLabelContent, lengthDots: Int) throws -> CGImage? {
-		guard let modules = NameTagRenderer.qrMatrix(content.url) else { return nil }
-		guard (modules.count + 2) * 2 <= qrSide else { throw ChannelLabelRenderer.Failure.qrTooBig }
+		guard let code = try MeshQRCode(content.url, printSide: qrSide) else { return nil }
 		guard let badge = Badge(
 			width: lengthDots,
 			headline: String(localized: "JOIN", comment: "Printed 50 × 70 channel badge header, the big word over MY MESH"),
@@ -104,7 +103,7 @@ enum BadgeRenderer {
 			topLine: content.radio,
 			strip: [ChannelLabelRenderer.action(for: content)]
 		) else { return nil }
-		badge.drawQR(modules)
+		code.draw(on: badge.canvas, x: badge.qrX, y: badge.bodyTop + qrInsetPx, side: qrSide)
 		badge.stack([badge.nameLines(NameTagCanvas.clean(content.title), start: 72, wrap: Wrap(below: 32, start: 44, minSize: 22))])
 		return badge.canvas.image()
 	}

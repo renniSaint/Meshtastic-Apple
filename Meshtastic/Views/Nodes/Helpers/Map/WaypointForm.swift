@@ -72,34 +72,51 @@ struct WaypointForm: View {
 			&& (to == Int64(UInt32.max) || recipients.contains { $0.num == to })
 	}
 
+	private func channelTitle(_ channel: ChannelEntity) -> String {
+		if let name = channel.name, !name.isEmpty { return name }
+		if channel.role == Int32(Channel.Role.primary.rawValue) { return String(localized: "Primary Channel") }
+		return String(localized: "Channel \(channel.index)")
+	}
+
 	private var transmissionSection: some View {
 		Section {
-			Picker("Channel", selection: $channelIndex) {
+			Picker(selection: $channelIndex) {
 				if radioChannels.isEmpty {
-					Text("Primary").tag(Int32(0))
+					Text("Primary Channel").tag(Int32(0))
 				}
 				if !validChannel(channelIndex) {
 					Text("Channel \(channelIndex) unavailable").tag(channelIndex)
 				}
-				ForEach(availableChannels) { channel in
-					Text(channel.name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Channel \(channel.index)"))
-						.tag(channel.index)
+				ForEach(availableChannels, id: \.index) { channel in
+					Text(channelTitle(channel)).tag(channel.index)
 				}
+			} label: {
+				Label("Channel", systemImage: "bubble.left.and.bubble.right")
 			}
-			Picker("Recipient", selection: $destination) {
-				Text("Everyone on channel").tag(Int64(UInt32.max))
-				if destination != Int64(UInt32.max) && !recipients.contains(where: { $0.num == destination }) {
-					Text("Unavailable node \(destination.toHex())").tag(destination)
-				}
-				ForEach(recipients) { node in
-					Text(node.user?.longName.map { "\($0) (\(node.num.toHex()))" } ?? node.num.toHex()).tag(node.num)
+			NavigationLink {
+				WaypointRecipientPicker(nodes: recipients, destination: $destination)
+			} label: {
+				HStack {
+					Label("Recipient", systemImage: "person.crop.circle")
+					Spacer()
+					Group {
+						if destination == Int64(UInt32.max) {
+							Text("Everyone on channel")
+						} else if let node = recipients.first(where: { $0.num == destination }) {
+							Text(node.user?.localLongName ?? node.num.toHex())
+						} else {
+							Text("Unavailable node \(destination.toHex())")
+						}
+					}
+					.foregroundStyle(.secondary)
+					.multilineTextAlignment(.trailing)
 				}
 			}
 		} header: {
 			Text("Send waypoint to")
 		} footer: {
 			if destination != Int64(UInt32.max) {
-				Text("Addressing a waypoint to one node does not guarantee end-to-end encryption. Others with access to the channel may be able to read it.")
+				Text("Others on this channel may be able to read a waypoint sent to one node.")
 			}
 		}
 	}
